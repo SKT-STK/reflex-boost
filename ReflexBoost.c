@@ -30,6 +30,7 @@ static SetSleepMode_t g_orig = NULL;
 static HMODULE g_self = NULL;
 static int g_forceMode = 1;
 static int g_forceBoost = 1;
+static unsigned g_minIntervalUs = 0;
 static int g_log = 1;
 static FILE* g_logFile = NULL;
 static CRITICAL_SECTION g_logLock;
@@ -54,13 +55,14 @@ static int HookedSetSleepMode(IUnknown* dev, SleepParams* p) {
   SleepParams mine = *p;
   if (g_forceMode)  mine.bLowLatencyMode  = 1;
   if (g_forceBoost) mine.bLowLatencyBoost = 1;
+  mine.minimumIntervalUs = g_minIntervalUs;
 
   static int lastGM = -1, lastGB = -1, lastInt = -1;
   if (p->bLowLatencyMode != lastGM || p->bLowLatencyBoost != lastGB || (int)p->minimumIntervalUs != lastInt) {
     lastGM = p->bLowLatencyMode; lastGB = p->bLowLatencyBoost; lastInt = (int)p->minimumIntervalUs;
-    Log("Game asked: LowLatency=%d Boost=%d MinInterval=%uus (most probably 0us and thats okey, the driver applies it itself)  ->  sent: LowLatency=%d Boost=%d",
+    Log("Game asked: LowLatency=%d Boost=%d MinInterval=%uus  ->  sent: LowLatency=%d Boost=%d MinInterval=%uus",
       p->bLowLatencyMode, p->bLowLatencyBoost, p->minimumIntervalUs,
-      mine.bLowLatencyMode, mine.bLowLatencyBoost
+      mine.bLowLatencyMode, mine.bLowLatencyBoost, mine.minimumIntervalUs
     );
   }
   int r = g_orig(dev, &mine);
@@ -114,10 +116,12 @@ static void LoadConfig() {
   if (GetFileAttributesW(path) == INVALID_FILE_ATTRIBUTES) {
     WritePrivateProfileStringW(L"ReflexBoost", L"ForceLowLatency", L"1", path);
     WritePrivateProfileStringW(L"ReflexBoost", L"ForceBoost", L"1", path);
+    WritePrivateProfileStringW(L"ReflexBoost", L"MinIntervalUs", L"0", path);
     WritePrivateProfileStringW(L"ReflexBoost", L"Log", L"1", path);
   }
   g_forceMode = GetPrivateProfileIntW(L"ReflexBoost", L"ForceLowLatency", 1, path);
   g_forceBoost = GetPrivateProfileIntW(L"ReflexBoost", L"ForceBoost", 1, path);
+  g_minIntervalUs = GetPrivateProfileIntW(L"ReflexBoost", L"MinIntervalUs", 1, path);
   g_log = GetPrivateProfileIntW(L"ReflexBoost", L"Log", 1, path);
   if (g_log) {
     wcscpy_s(dot, room, L".log");
