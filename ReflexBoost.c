@@ -93,7 +93,8 @@ static DWORD WINAPI InitThread(LPVOID _lpvoid) {
   void* target = qi ? qi(ID_NvAPI_D3D_SetSleepMode) : NULL;
   if (!target) { Log("Could not resolve NvAPI_D3D_SetSleepMode"); return 0; }
 
-  if (pMH_Initialize() != MH_OK && pMH_Initialize() != MH_ERROR_ALREADY_INITIALIZED) { Log("MinHook init failed"); return 0; }
+  MH_STATUS mhInitStatus = pMH_Initialize();
+  if (mhInitStatus != MH_OK && mhInitStatus != MH_ERROR_ALREADY_INITIALIZED) { Log("MinHook init failed"); return 0; }
   if (pMH_CreateHook(target, (void*)&HookedSetSleepMode, (void**)&g_orig) != MH_OK
     || pMH_EnableHook(target) != MH_OK) {
       Log("Failed to hook SetSleepMode");
