@@ -83,6 +83,7 @@ static DWORD WINAPI InitThread(LPVOID _lpvoid) {
   MH_CreateHook_fn pMH_CreateHook = (MH_CreateHook_fn)MemoryGetProcAddress(MinHookMod, "MH_CreateHook");
   MH_EnableHook_fn pMH_EnableHook = (MH_EnableHook_fn)MemoryGetProcAddress(MinHookMod, "MH_EnableHook");
   if (!pMH_Initialize || !pMH_CreateHook || !pMH_EnableHook) { Log("Failed to load symbols from the embedded library!"); return 0; }
+  Log("Embedded library and symbols from within loaded");
 
   HMODULE nv = GetModuleHandleW(L"nvapi64.dll");
   if (!nv) nv = LoadLibraryW(L"nvapi64.dll");
@@ -106,9 +107,9 @@ static DWORD WINAPI InitThread(LPVOID _lpvoid) {
 static void LoadConfig() {
   WCHAR path[MAX_PATH]; GetModuleFileNameW(g_self, path, MAX_PATH);
   WCHAR* dot = wcsrchr(path, L'.');
-  size_t dotLength = wcslen(dot);
   if (!dot) return;
-  wcscpy_s(dot, dotLength, L".ini");
+  size_t room = MAX_PATH - (size_t)(dot - path);
+  wcscpy_s(dot, room, L".ini");
   if (GetFileAttributesW(path) == INVALID_FILE_ATTRIBUTES) {
     WritePrivateProfileStringW(L"ReflexBoost", L"ForceLowLatency", L"1", path);
     WritePrivateProfileStringW(L"ReflexBoost", L"ForceBoost", L"1", path);
@@ -118,8 +119,8 @@ static void LoadConfig() {
   g_forceBoost = GetPrivateProfileIntW(L"ReflexBoost", L"ForceBoost", 1, path);
   g_log = GetPrivateProfileIntW(L"ReflexBoost", L"Log", 1, path);
   if (g_log) {
-    wcscpy_s(dot, dotLength, L".log");
-    _wfopen_s(&g_logFile, path, L"w, ccs=UTF=8");
+    wcscpy_s(dot, room, L".log");
+    _wfopen_s(&g_logFile, path, L"w");
   }
 }
 
