@@ -1,0 +1,2 @@
+#include "resource.h"
+IDR_MINHOOK RCDATA "MinHook.x64.dll"
