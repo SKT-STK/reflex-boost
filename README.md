@@ -13,7 +13,7 @@
 ## OTHER DX12 GAMES
 
   Needs an ASI loader (Ultimate ASI Loader, github.com/ThirteenAG/Ultimate-ASI-Loader).  
-  Put ReflexBoost.asi next to the games actual .exe.  
+  Put ReflexBoost.asi next to the games actual .exe or where the ASI loader expects it.  
 
 ### CHECKING IT WORKS
 
