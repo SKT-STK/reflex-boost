@@ -25,7 +25,7 @@
 
   ForceLowLatency=1   keep Reflex on even if the game turns it off  
   ForceBoost=1        force Boost  
-  MinIntervalUs=0     minimum time in microseconds between new frames, basically a reflex based frame limiter, which in most games yield better frametime jitter than the in-game limiter. it is however, not needed for most games that use Reflex as the driver sets it itself
+  MinIntervalUs=0     minimum time in microseconds between new frames, basically a reflex based frame limiter, which in most games yield better frametime jitter than the in-game limiter. it is however, not needed for most games that use Reflex as the driver sets it itself  
   Log=1               set 0 to disable the log  
 
 ### 3rd PARTY _all respective 3rd party licenses apply!_
