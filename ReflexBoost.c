@@ -106,7 +106,8 @@ static DWORD WINAPI InitThread(LPVOID _lpvoid) {
       return 0;
   }
 
-  Log("Hook active (ForceLowLatency=%d ForceBoost=%d). Waiting for the game to set Reflex...", g_forceMode, g_forceBoost);
+  double fps = g_minIntervalUs == 0 ? 0 : (double)(1000*1000) / g_minIntervalUs;
+  Log("Hook active (ForceLowLatency=%d ForceBoost=%d MinInterval=%uus (%.4fFPS)). Waiting for the game to set Reflex...", g_forceMode, g_forceBoost, g_minIntervalUs, fps);
   return 0;
 }
 
