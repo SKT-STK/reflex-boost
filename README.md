@@ -23,10 +23,10 @@
 
 ### SETTINGS (ReflexBoost.ini, created on first run)
 
-  ForceLowLatency=1&nbsp;&nbsp;&nbsp;keep Reflex on even if the game turns it off  
-  ForceBoost=1&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;force Boost  
-  FPSCap=0.0&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;reflex based framerate limiter, set to 0.0 to disable  
-  Log=1&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;set 0 to disable the log  
+  ForceLowLatency=1&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;keep Reflex on even if the game turns it off  
+  ForceBoost=1&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;force Boost  
+  FPSCap=0.0&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;reflex based framerate limiter, set to 0.0 to disable  
+  Log=1&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;set 0 to disable the log  
 
 ### 3rd PARTY _all respective 3rd party licenses apply!_
 
