@@ -53,16 +53,19 @@ static void Log(const char* fmt, ...) {
 static int HookedSetSleepMode(IUnknown* dev, SleepParams* p) {
   if (!p || (p->version & 0xFFFF) < 13) return g_orig(dev, p); // unknown/short struct: don't touch
   SleepParams mine = *p;
-  if (g_forceMode)  mine.bLowLatencyMode  = 1;
+  if (g_forceMode) mine.bLowLatencyMode  = 1;
   if (g_forceBoost) mine.bLowLatencyBoost = 1;
-  mine.minimumIntervalUs = g_minIntervalUs;
+  if (g_minIntervalUs != 0) mine.minimumIntervalUs = g_minIntervalUs;
+
+  double fpsOrig = p->minimumIntervalUs == 0 ? 0 : (double)(1000*1000) / p->minimumIntervalUs;
+  double fpsMine = mine.minimumIntervalUs == 0 ? 0 : (double)(1000*1000) / mine.minimumIntervalUs;
 
   static int lastGM = -1, lastGB = -1, lastInt = -1;
   if (p->bLowLatencyMode != lastGM || p->bLowLatencyBoost != lastGB || (int)p->minimumIntervalUs != lastInt) {
     lastGM = p->bLowLatencyMode; lastGB = p->bLowLatencyBoost; lastInt = (int)p->minimumIntervalUs;
-    Log("Game asked: LowLatency=%d Boost=%d MinInterval=%uus  ->  sent: LowLatency=%d Boost=%d MinInterval=%uus",
-      p->bLowLatencyMode, p->bLowLatencyBoost, p->minimumIntervalUs,
-      mine.bLowLatencyMode, mine.bLowLatencyBoost, mine.minimumIntervalUs
+    Log("Game asked: LowLatency=%d Boost=%d MinInterval=%uus (%.4fFPS)  ->  sent: LowLatency=%d Boost=%d MinInterval=%uus (%.4fFPS)",
+      p->bLowLatencyMode, p->bLowLatencyBoost, p->minimumIntervalUs, fpsOrig,
+      mine.bLowLatencyMode, mine.bLowLatencyBoost, mine.minimumIntervalUs, fpsMine
     );
   }
   int r = g_orig(dev, &mine);
@@ -116,13 +119,17 @@ static void LoadConfig() {
   if (GetFileAttributesW(path) == INVALID_FILE_ATTRIBUTES) {
     WritePrivateProfileStringW(L"ReflexBoost", L"ForceLowLatency", L"1", path);
     WritePrivateProfileStringW(L"ReflexBoost", L"ForceBoost", L"1", path);
-    WritePrivateProfileStringW(L"ReflexBoost", L"MinIntervalUs", L"0", path);
+    WritePrivateProfileStringW(L"ReflexBoost", L"FPSCap", L"0.0", path);
     WritePrivateProfileStringW(L"ReflexBoost", L"Log", L"1", path);
   }
   g_forceMode = GetPrivateProfileIntW(L"ReflexBoost", L"ForceLowLatency", 1, path);
   g_forceBoost = GetPrivateProfileIntW(L"ReflexBoost", L"ForceBoost", 1, path);
-  g_minIntervalUs = GetPrivateProfileIntW(L"ReflexBoost", L"MinIntervalUs", 1, path);
   g_log = GetPrivateProfileIntW(L"ReflexBoost", L"Log", 1, path);
+  enum { FPS_CAP_LEN = (size_t)512 };
+  WCHAR fpsCapBuf[FPS_CAP_LEN] = { 0 };
+  GetPrivateProfileStringW(L"ReflexBoost", L"FPSCap", L"0.0", fpsCapBuf, (DWORD)FPS_CAP_LEN, path);
+  double fpsCap = wcstod(fpsCapBuf, NULL);
+  g_minIntervalUs = fpsCap == 0.0 ? 0 : (unsigned)(1.0 / fpsCap * (1000*1000));
   if (g_log) {
     wcscpy_s(dot, room, L".log");
     _wfopen_s(&g_logFile, path, L"w");
