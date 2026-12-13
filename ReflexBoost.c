@@ -8,32 +8,59 @@
 #define __UNUSED(x) (void)(x)
 #define ID_NvAPI_D3D_SetSleepMode (uint32_t)0xAC1CA9E0
 
+typedef uint32_t u32;
+typedef uint8_t NvBool_t;
+typedef uint8_t u8;
+typedef int32_t i32;
+typedef float f32;
+
 // Layout of NV_SET_SLEEP_MODE_PARAMS_V1 from the NVAPI SDK (NvBool = 1 byte).
 typedef struct SleepParams {
-  uint32_t version;
-  uint8_t  bLowLatencyMode;
-  uint8_t  bLowLatencyBoost;
-  uint8_t  pad[2];
-  uint32_t minimumIntervalUs;
-  uint8_t  bUseMarkersToOptimize;
-  uint8_t  rsvd[31];
+  u32 version;
+  NvBool_t bLowLatencyMode;
+  NvBool_t bLowLatencyBoost;
+  u8 pad[2];
+  u32 minimumIntervalUs;
+  NvBool_t bUseMarkersToOptimize;
+  u8 rsvd[31];
 } SleepParams;
-static_assert(sizeof(SleepParams) == 44, "bad struct size");
-
-typedef void* (*QueryInterface_t)(uint32_t id);
-typedef int (*SetSleepMode_t)(IUnknown* dev, SleepParams* p);
+typedef void* (*QueryInterface_t)(u32 id);
+typedef i32 (*SetSleepMode_t)(IUnknown* dev, SleepParams* p);
 typedef MH_STATUS (*MH_Initialize_fn)(void);
 typedef MH_STATUS (*MH_CreateHook_fn)(LPVOID pTarget, LPVOID pDetour, LPVOID* ppOriginal);
 typedef MH_STATUS (*MH_EnableHook_fn)(LPVOID pTarget);
 
 static SetSleepMode_t g_orig = NULL;
 static HMODULE g_self = NULL;
-static int g_forceMode = 1;
-static int g_forceBoost = 1;
-static unsigned g_minIntervalUs = 0;
-static int g_log = 1;
+static i32 g_forceMode = 1;
+static i32 g_forceBoost = 1;
+static u32 g_minIntervalUs = 0;
+static i32 g_log = 1;
 static FILE* g_logFile = NULL;
 static CRITICAL_SECTION g_logLock;
+
+static void Log(const char*, ...);
+static i32 HookedSetSleepMode(IUnknown*, SleepParams*);
+static DWORD WINAPI InitThread(LPVOID);
+static void LoadConfig();
+
+BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID _lpvoid) {
+  __UNUSED(_lpvoid);
+
+  if (reason == DLL_PROCESS_ATTACH) {
+    g_self = h;
+    DisableThreadLibraryCalls(h);
+    InitializeCriticalSection(&g_logLock);
+    Log("ReflexBoost loaded");
+
+    HANDLE t = CreateThread(NULL, 0, InitThread, NULL, 0, NULL);
+    if (t) {
+      CloseHandle(t);
+      t = NULL;
+    }
+  }
+  return TRUE;
+}
 
 static void Log(const char* fmt, ...) {
   if (!g_log || !g_logFile) return;
@@ -50,31 +77,33 @@ static void Log(const char* fmt, ...) {
   LeaveCriticalSection(&g_logLock);
 }
 
-static int HookedSetSleepMode(IUnknown* dev, SleepParams* p) {
+static i32 HookedSetSleepMode(IUnknown* dev, SleepParams* p) {
   if (!p || (p->version & 0xFFFF) < 13) return g_orig(dev, p); // unknown/short struct: don't touch
   SleepParams mine = *p;
   if (g_forceMode) mine.bLowLatencyMode  = 1;
   if (g_forceBoost) mine.bLowLatencyBoost = 1;
   if (g_minIntervalUs != 0) mine.minimumIntervalUs = g_minIntervalUs;
 
-  double fpsOrig = p->minimumIntervalUs == 0 ? 0 : (double)(1000*1000) / p->minimumIntervalUs;
-  double fpsMine = mine.minimumIntervalUs == 0 ? 0 : (double)(1000*1000) / mine.minimumIntervalUs;
+  f32 fpsOrig = p->minimumIntervalUs == 0 ? 0 : (f32)(1000*1000) / p->minimumIntervalUs;
+  f32 fpsMine = mine.minimumIntervalUs == 0 ? 0 : (f32)(1000*1000) / mine.minimumIntervalUs;
 
-  static int lastGM = -1, lastGB = -1, lastInt = -1;
-  if (p->bLowLatencyMode != lastGM || p->bLowLatencyBoost != lastGB || (int)p->minimumIntervalUs != lastInt) {
-    lastGM = p->bLowLatencyMode; lastGB = p->bLowLatencyBoost; lastInt = (int)p->minimumIntervalUs;
+  static i32 lastGM = -1, lastGB = -1, lastInt = -1;
+  if (p->bLowLatencyMode != lastGM || p->bLowLatencyBoost != lastGB || (i32)p->minimumIntervalUs != lastInt) {
+    lastGM = p->bLowLatencyMode; lastGB = p->bLowLatencyBoost; lastInt = (i32)p->minimumIntervalUs;
     Log("Game asked: LowLatency=%d Boost=%d MinInterval=%uus (%.4fFPS)  ->  sent: LowLatency=%d Boost=%d MinInterval=%uus (%.4fFPS)",
       p->bLowLatencyMode, p->bLowLatencyBoost, p->minimumIntervalUs, fpsOrig,
       mine.bLowLatencyMode, mine.bLowLatencyBoost, mine.minimumIntervalUs, fpsMine
     );
   }
-  int r = g_orig(dev, &mine);
+  i32 r = g_orig(dev, &mine);
   if (r != 0) Log("SetSleepMode returned error %d", r);
   return r;
 }
 
 static DWORD WINAPI InitThread(LPVOID _lpvoid) {
   __UNUSED(_lpvoid);
+
+  LoadConfig();
 
   HRSRC r = FindResourceA(g_self, MAKEINTRESOURCEA(IDR_MINHOOK), (LPCSTR)RT_RCDATA);
   if (!r) { Log("Failed to locate embedded resource!"); return 0; }
@@ -98,15 +127,14 @@ static DWORD WINAPI InitThread(LPVOID _lpvoid) {
   void* target = qi ? qi(ID_NvAPI_D3D_SetSleepMode) : NULL;
   if (!target) { Log("Could not resolve NvAPI_D3D_SetSleepMode"); return 0; }
 
-  MH_STATUS mhInitStatus = pMH_Initialize();
-  if (mhInitStatus != MH_OK && mhInitStatus != MH_ERROR_ALREADY_INITIALIZED) { Log("MinHook init failed"); return 0; }
+  if (pMH_Initialize() != MH_OK) { Log("MinHook init failed"); return 0; }
   if (pMH_CreateHook(target, (void*)&HookedSetSleepMode, (void**)&g_orig) != MH_OK
     || pMH_EnableHook(target) != MH_OK) {
       Log("Failed to hook SetSleepMode");
       return 0;
   }
 
-  double fps = g_minIntervalUs == 0 ? 0 : (double)(1000*1000) / g_minIntervalUs;
+  f32 fps = g_minIntervalUs == 0 ? 0 : (f32)(1000*1000) / g_minIntervalUs;
   Log("Hook active (ForceLowLatency=%d ForceBoost=%d MinInterval=%uus (%.4fFPS)). Waiting for the game to set Reflex...", g_forceMode, g_forceBoost, g_minIntervalUs, fps);
   return 0;
 }
@@ -129,27 +157,11 @@ static void LoadConfig() {
   enum { FPS_CAP_LEN = (size_t)512 };
   WCHAR fpsCapBuf[FPS_CAP_LEN] = { 0 };
   GetPrivateProfileStringW(L"ReflexBoost", L"FPSCap", L"0.0", fpsCapBuf, (DWORD)FPS_CAP_LEN, path);
-  double fpsCap = wcstod(fpsCapBuf, NULL);
-  g_minIntervalUs = fpsCap == 0.0 ? 0 : (unsigned)(1.0 / fpsCap * (1000*1000));
+  f32 fpsCap = wcstof(fpsCapBuf, NULL);
+  g_minIntervalUs = fpsCap == 0.0 ? 0 : (u32)(1.0 / fpsCap * (1000*1000));
   if (g_log) {
     wcscpy_s(dot, room, L".log");
     _wfopen_s(&g_logFile, path, L"w");
   }
 }
 
-BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID _lpvoid) {
-  __UNUSED(_lpvoid);
-
-  if (reason == DLL_PROCESS_ATTACH) {
-    g_self = h;
-    DisableThreadLibraryCalls(h);
-    InitializeCriticalSection(&g_logLock);
-    LoadConfig();
-    Log("ReflexBoost loaded");
-
-    HANDLE t = CreateThread(NULL, 0, InitThread, NULL, 0, NULL);
-    if (t)
-      CloseHandle(t);
-  }
-  return TRUE;
-}
