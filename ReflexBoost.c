@@ -5,7 +5,7 @@
 #include <stdio.h>
 #include <stdint.h>
 
-#define __UNUSED(x) (void)(x)
+#define __UNUSED__(x) (void)(x)
 #define ID_NvAPI_D3D_SetSleepMode (uint32_t)0xAC1CA9E0
 
 typedef uint32_t u32;
@@ -39,30 +39,26 @@ static i32 g_log = 1;
 static FILE* g_logFile = NULL;
 static CRITICAL_SECTION g_logLock;
 
-static void Log(const char*, ...);
+static void LOG(const char*, ...);
 static i32 HookedSetSleepMode(IUnknown*, SleepParams*);
 static DWORD WINAPI InitThread(LPVOID);
 static void LoadConfig();
 
 BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID _lpvoid) {
-  __UNUSED(_lpvoid);
+  __UNUSED__(_lpvoid);
 
   if (reason == DLL_PROCESS_ATTACH) {
     g_self = h;
     DisableThreadLibraryCalls(h);
     InitializeCriticalSection(&g_logLock);
-    Log("ReflexBoost loaded");
+    LOG("ReflexBoost loaded");
 
-    HANDLE t = CreateThread(NULL, 0, InitThread, NULL, 0, NULL);
-    if (t) {
-      CloseHandle(t);
-      t = NULL;
-    }
+    CloseHandle(CreateThread(NULL, 0, InitThread, NULL, 0, NULL));
   }
   return TRUE;
 }
 
-static void Log(const char* fmt, ...) {
+static void LOG(const char* fmt, ...) {
   if (!g_log || !g_logFile) return;
   EnterCriticalSection(&g_logLock);
   SYSTEMTIME t;
@@ -90,52 +86,62 @@ static i32 HookedSetSleepMode(IUnknown* dev, SleepParams* p) {
   static i32 lastGM = -1, lastGB = -1, lastInt = -1;
   if (p->bLowLatencyMode != lastGM || p->bLowLatencyBoost != lastGB || (i32)p->minimumIntervalUs != lastInt) {
     lastGM = p->bLowLatencyMode; lastGB = p->bLowLatencyBoost; lastInt = (i32)p->minimumIntervalUs;
-    Log("Game asked: LowLatency=%d Boost=%d MinInterval=%uus (%.4fFPS)  ->  sent: LowLatency=%d Boost=%d MinInterval=%uus (%.4fFPS)",
+    LOG("Game asked: LowLatency=%d Boost=%d MinInterval=%uus (%.4fFPS)  ->  sent: LowLatency=%d Boost=%d MinInterval=%uus (%.4fFPS)",
       p->bLowLatencyMode, p->bLowLatencyBoost, p->minimumIntervalUs, fpsOrig,
       mine.bLowLatencyMode, mine.bLowLatencyBoost, mine.minimumIntervalUs, fpsMine
     );
   }
   i32 r = g_orig(dev, &mine);
-  if (r != 0) Log("SetSleepMode returned error %d", r);
+  if (r != 0) LOG("SetSleepMode returned error %d", r);
   return r;
 }
 
 static DWORD WINAPI InitThread(LPVOID _lpvoid) {
-  __UNUSED(_lpvoid);
+  __UNUSED__(_lpvoid);
 
   LoadConfig();
 
   HRSRC r = FindResourceA(g_self, MAKEINTRESOURCEA(IDR_MINHOOK), (LPCSTR)RT_RCDATA);
-  if (!r) { Log("Failed to locate embedded resource!"); return 0; }
+  if (!r) { LOG("Failed to locate embedded resource!"); return 0; }
   HGLOBAL h = LoadResource(g_self, r);
   void* d = LockResource(h);
   DWORD sz = SizeofResource(g_self, r);
   HMEMORYMODULE MinHookMod = MemoryLoadLibrary(d, sz);
-  if (!MinHookMod) { Log("Failed to load embedded library!"); return 0; }
+  if (!MinHookMod) { LOG("Failed to load embedded library!"); return 0; }
 
   MH_Initialize_fn pMH_Initialize = (MH_Initialize_fn)MemoryGetProcAddress(MinHookMod, "MH_Initialize");
   MH_CreateHook_fn pMH_CreateHook = (MH_CreateHook_fn)MemoryGetProcAddress(MinHookMod, "MH_CreateHook");
   MH_EnableHook_fn pMH_EnableHook = (MH_EnableHook_fn)MemoryGetProcAddress(MinHookMod, "MH_EnableHook");
-  if (!pMH_Initialize || !pMH_CreateHook || !pMH_EnableHook) { Log("Failed to load symbols from the embedded library!"); return 0; }
-  Log("Embedded library and symbols from within loaded");
+  if (!pMH_Initialize || !pMH_CreateHook || !pMH_EnableHook) { LOG("Failed to load symbols from the embedded library!"); return 0; }
+  LOG("Embedded library and symbols from within loaded");
 
-  HMODULE nv = GetModuleHandleW(L"nvapi64.dll");
+  unsigned i = 0;
+  HMODULE nv = NULL;
+  while (!(nv = GetModuleHandleW(L"nvapi64.dll"))) {
+    Sleep(100);
+    if (i > 100) {
+      LOG("nvapi64.dll not loaded after 10s, forcing load");
+      break;
+    }
+    ++i;
+  }
   if (!nv) nv = LoadLibraryW(L"nvapi64.dll");
-  if (!nv) { Log("nvapi64.dll not found - not an NVIDIA system?"); return 0; }
+  if (!nv) { LOG("nvapi64.dll not found - not an NVIDIA system?"); return 0; }
+  Sleep(1000); // pray that nvapi is available to query by this point
 
   QueryInterface_t qi = (QueryInterface_t)GetProcAddress(nv, "nvapi_QueryInterface");
   void* target = qi ? qi(ID_NvAPI_D3D_SetSleepMode) : NULL;
-  if (!target) { Log("Could not resolve NvAPI_D3D_SetSleepMode"); return 0; }
+  if (!target) { LOG("Could not resolve NvAPI_D3D_SetSleepMode"); return 0; }
 
-  if (pMH_Initialize() != MH_OK) { Log("MinHook init failed"); return 0; }
+  if (pMH_Initialize() != MH_OK) { LOG("MinHook init failed"); return 0; }
   if (pMH_CreateHook(target, (void*)&HookedSetSleepMode, (void**)&g_orig) != MH_OK
     || pMH_EnableHook(target) != MH_OK) {
-      Log("Failed to hook SetSleepMode");
+      LOG("Failed to hook SetSleepMode");
       return 0;
   }
 
   f32 fps = g_minIntervalUs == 0 ? 0 : (f32)(1000*1000) / g_minIntervalUs;
-  Log("Hook active (ForceLowLatency=%d ForceBoost=%d MinInterval=%uus (%.4fFPS)). Waiting for the game to set Reflex...", g_forceMode, g_forceBoost, g_minIntervalUs, fps);
+  LOG("Hook active (ForceLowLatency=%d ForceBoost=%d MinInterval=%uus (%.4fFPS)). Waiting for the game to set Reflex...", g_forceMode, g_forceBoost, g_minIntervalUs, fps);
   return 0;
 }
 
@@ -149,11 +155,11 @@ static void LoadConfig() {
     WritePrivateProfileStringW(L"ReflexBoost", L"ForceLowLatency", L"1", path);
     WritePrivateProfileStringW(L"ReflexBoost", L"ForceBoost", L"1", path);
     WritePrivateProfileStringW(L"ReflexBoost", L"FPSCap", L"0.0", path);
-    WritePrivateProfileStringW(L"ReflexBoost", L"Log", L"1", path);
+    WritePrivateProfileStringW(L"ReflexBoost", L"LOG", L"1", path);
   }
   g_forceMode = GetPrivateProfileIntW(L"ReflexBoost", L"ForceLowLatency", 1, path);
   g_forceBoost = GetPrivateProfileIntW(L"ReflexBoost", L"ForceBoost", 1, path);
-  g_log = GetPrivateProfileIntW(L"ReflexBoost", L"Log", 1, path);
+  g_log = GetPrivateProfileIntW(L"ReflexBoost", L"LOG", 1, path);
   enum { FPS_CAP_LEN = (size_t)512 };
   WCHAR fpsCapBuf[FPS_CAP_LEN] = { 0 };
   GetPrivateProfileStringW(L"ReflexBoost", L"FPSCap", L"0.0", fpsCapBuf, (DWORD)FPS_CAP_LEN, path);
